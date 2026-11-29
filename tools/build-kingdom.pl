@@ -128,6 +128,7 @@ sub when   { my $t = shift; return $t ? strftime('%Y/%m/%d %H:%M', localtime(int
 my @BOARDS = (
     { key => 'personal_power', icon => '💪', label => '個人総力',   unit => '戦力'   },
     { key => 'mystic_trial',   icon => '🗺️', label => '秘境の試練', unit => 'スコア' },
+    { key => 'radiant_spire',  icon => '✨', label => '輝光の塔',   unit => 'ステージ', stage => 1 },
     { key => 'single_hero',    icon => '🦸', label => '英雄総力',   unit => '戦力'   },
     { key => 'alliance_power', icon => '🏰', label => '同盟総力',   unit => '戦力'   },
 );
@@ -168,13 +169,17 @@ HTML
 
     # 英雄名を持つ部門（英雄総力）はプレイヤーの次に「英雄」列を出す
     my $has_hero = grep { defined $_->{hero_name} && $_->{hero_name} ne '' } @$rows;
+    # 輝光の塔のスコアは「60654 → 66-4」のようにステージ表記に直す（MightPulse の表示と同じ）
+    my $score = $meta->{stage}
+        ? sub { my $s = num0(shift); return (int(($s % 10000) / 10) + 1) . '-' . ($s % 10); }
+        : \&fmt;
 
     for my $r (@$rows) {
         my $av = img_tag($r->{avatar_url});
         my $hero = $has_hero ? qq{<td class="who name-cell">@{[hero_cell($r)]}</td>} : '';
         $body .= sprintf(
             qq{%s        <tr%s><td class="rk">%s</td><td class="num">%s</td><td class="who"><span class="al-tag">%s</span></td><td class="who name-cell">%s%s</td>%s</tr>\n},
-            $pad, toprow($r->{rank}), medal($r->{rank}), fmt($r->{score}),
+            $pad, toprow($r->{rank}), medal($r->{rank}), $score->($r->{score}),
             val($r->{alliance_abbr}), $av, val($r->{nick_name}), $hero
         );
     }
