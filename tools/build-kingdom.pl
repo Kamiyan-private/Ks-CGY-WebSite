@@ -76,6 +76,24 @@ sub api {
     die "APIエラー: $path → " . ($d->{error} // '不明') . "\n" unless $d->{ok};
     return $d;
 }
+# 古代の試練（その日の1撃の最大ダメージ順）。公式APIには無いので、MightPulse の公開ページ用データから読む。
+# APIキーは送らない。取れなかったときは undef を返し、ページ全体の生成は止めない。
+sub fetch_trial {
+    my ($id, $limit) = @_;
+    for my $try (1 .. 3) {
+        sleep 5 if $try > 1;
+        open(my $fh, '-|', 'curl', '-s', '--max-time', '30', "$FLAG_BASE/api/kingdoms/$id/ancient-trial/live") or return undef;
+        my $json = do { local $/; <$fh> };
+        close $fh;
+        my $d = eval { decode_json($json // '') };
+        next unless ref $d eq 'HASH' && $d->{ok} && ref $d->{rows} eq 'ARRAY' && @{ $d->{rows} };
+        my @rows = grep { num0($_->{rank}) >= 1 && num0($_->{rank}) <= $limit } @{ $d->{rows} };
+        print "   古代の試練の対象日: $d->{day}\n" if ($d->{day} // '') =~ /^[\d-]+$/;
+        # 使う項目だけ残し、ダメージはほかの部門と同じ score に入れる
+        return [ map { { rank => $_->{rank}, score => num0($_->{damage}), alliance_abbr => $_->{abbr}, nick_name => $_->{name}, avatar_url => $_->{avatar_url} } } @rows ];
+    }
+    return undef;
+}
 sub fmt {
     my ($n) = @_;
     return '—' unless defined $n;
@@ -128,6 +146,7 @@ sub when   { my $t = shift; return $t ? strftime('%Y/%m/%d %H:%M', localtime(int
 my @BOARDS = (
     { key => 'personal_power', icon => '💪', label => '個人総力',   unit => '戦力'   },
     { key => 'mystic_trial',   icon => '🗺️', label => '秘境の試練', unit => 'スコア' },
+    { key => 'ancient_trial',  icon => '🏺', label => '古代の試練', unit => 'ダメージ', trial => 1 },
     { key => 'radiant_spire',  icon => '✨', label => '輝光の塔',   unit => 'ステージ', stage => 1 },
     { key => 'single_hero',    icon => '🦸', label => '英雄総力',   unit => '戦力'   },
     { key => 'alliance_power', icon => '🏰', label => '同盟総力',   unit => '戦力'   },
@@ -138,6 +157,9 @@ sub render_board {
     my ($meta, $rows, $indent) = @_;
     my $pad = ' ' x $indent;
     my $body = '';
+
+    # 取得できなかった部門は、空の表ではなくその旨を出す
+    return qq{$pad<details class="acc">\n$pad  <summary>$meta->{icon} $meta->{label}</summary>\n$pad  <div class="acc-body"><p>取得できませんでした</p></div>\n$pad</details>\n\n} unless $rows;
 
     if ($meta->{kind} && $meta->{kind} eq 'alliance') {
         for my $r (@$rows) {
@@ -359,6 +381,13 @@ my $captured;
 my %latest;
 for my $b (@BOARDS) {
     print "ランキング取得中: $b->{label}...\n";
+    if ($b->{trial}) {
+        $b->{kind} = 'player';
+        my $rows = fetch_trial($kid, 10);
+        if ($rows) { $latest{ $b->{key} } = $rows; }
+        else       { print "⚠️ $b->{label}: 取得できませんでした\n"; }
+        next;
+    }
     my $board = api("/kingdoms/$kid/ranks?board=$b->{key}&limit=10")->{boards}[0];
     $b->{kind} = $board->{kind} || 'player';
     $latest{ $b->{key} } = $board->{rows} || [];
@@ -393,6 +422,7 @@ $ranks_html .= render_board($_, $latest{ $_->{key} }, 6) for @BOARDS;
 
 my $base_html = '';
 for my $b (@BOARDS) {
+    next unless $baseline->{boards}{ $b->{key} };   # 初期版の保存時に無かった部門は出さない
     my $meta = { %$b, kind => $baseline->{kind}{ $b->{key} } // $b->{kind} };
     $base_html .= render_board($meta, $baseline->{boards}{ $b->{key} } // [], 10);
 }
