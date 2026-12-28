@@ -191,9 +191,9 @@ HTML
 
     # 英雄名を持つ部門（英雄総力）はプレイヤーの次に「英雄」列を出す
     my $has_hero = grep { defined $_->{hero_name} && $_->{hero_name} ne '' } @$rows;
-    # 輝光の塔のスコアは「60654 → 66-4」のようにステージ表記に直す（MightPulse の表示と同じ）
+    # 輝光の塔のスコアは「60654 → 66-4」「60690 → 69-10」のようにステージ表記に直す（MightPulse の表示と同じ）
     my $score = $meta->{stage}
-        ? sub { my $s = num0(shift); return (int(($s % 10000) / 10) + 1) . '-' . ($s % 10); }
+        ? sub { my $s = num0(shift) % 10000; return $s % 10 ? (int($s / 10) + 1) . q{-} . ($s % 10) : int($s / 10) . q{-10}; }
         : \&fmt;
 
     for my $r (@$rows) {
